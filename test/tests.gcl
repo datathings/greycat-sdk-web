@@ -99,8 +99,124 @@ fn write_fixtures() {
 
     // null
     w(null);
-
     write_column_fixtures();
+}
+
+// === Functions exercised by call tests ===
+
+@expose
+fn add(a: int, b: int): int {
+    return a + b;
+}
+
+@expose
+fn concat(a: String, b: String): String {
+    return "${a}${b}";
+}
+
+@expose
+fn echo_any(v: any?): any? {
+    return v;
+}
+
+@expose
+fn echo_array(a: Array<int>): Array<int> {
+    return a;
+}
+
+@expose
+fn make_person(name: String, age: int, nickname: String?): Person {
+    return Person { name: name, age: age, nickname: nickname };
+}
+
+@expose
+fn sum_array(a: Array<int>): int {
+    var s = 0;
+    for (_, v in a) {
+        s = s + v;
+    }
+    return s;
+}
+
+@expose
+fn boom() {
+    throw "boom";
+}
+
+fn fail_with(code: int) {
+    throw "failed with ${code}";
+}
+
+/// Throws from a nested call, so that its error has two frames.
+@expose
+fn nested_boom() {
+    fail_with(42);
+}
+
+@expose
+fn no_result() {}
+
+/// Reports `steps` progress steps, sleeping `step_ms` before each one.
+@expose
+fn slow(steps: int, step_ms: int): int {
+    var pause = duration::new(step_ms, DurationUnit::milliseconds);
+    Task::expected_steps(steps);
+    for (var i = 0; i < steps; i++) {
+        Runtime::sleep(pause);
+        Task::add_steps(1);
+    }
+    return steps;
+}
+
+/// Pauses on a breakpoint until `runtime::Debug::resume`, then answers 42.
+@expose
+fn paused(): int {
+    breakpoint;
+    return 42;
+}
+
+/// The worker class the calling task runs in.
+@expose
+fn task_class(): TaskClass {
+    return Task::task_class();
+}
+
+/// The world the calling task runs in, `main` for main.
+@expose
+fn world(): String {
+    return World::current();
+}
+
+/// A counter, for the calls of an exposed method on an instance.
+type Counter {
+    n: int;
+
+    /// `n` plus `k`, called on the instance passed as `this`.
+    @expose
+    fn add(k: int): int {
+        return this.n + k;
+    }
+
+    /// A counter at `n`, called on the type, without a receiver.
+    @expose
+    static fn create(n: int): Counter {
+        return Counter { n: n };
+    }
+}
+
+/// A base type whose exposed method runs the override of the receiver's type.
+abstract type Shape {
+    @expose
+    abstract fn name(): String;
+}
+
+/// A square, which overrides `Shape::name`.
+type Square extends Shape {
+    side: float;
+
+    fn name(): String {
+        return "square";
+    }
 }
 
 /// The next of the pseudo-random sequence 0..65536 the column fixtures draw from.
@@ -285,121 +401,4 @@ fn write_column_fixtures() {
         rows.add(row);
     }
     w(Array<any?> { table, rows });
-}
-
-// === Functions exercised by call tests ===
-
-@expose
-fn add(a: int, b: int): int {
-    return a + b;
-}
-
-@expose
-fn concat(a: String, b: String): String {
-    return "${a}${b}";
-}
-
-@expose
-fn echo_any(v: any?): any? {
-    return v;
-}
-
-@expose
-fn echo_array(a: Array<int>): Array<int> {
-    return a;
-}
-
-@expose
-fn make_person(name: String, age: int, nickname: String?): Person {
-    return Person { name: name, age: age, nickname: nickname };
-}
-
-@expose
-fn sum_array(a: Array<int>): int {
-    var s = 0;
-    for (_, v in a) {
-        s = s + v;
-    }
-    return s;
-}
-
-@expose
-fn boom() {
-    throw "boom";
-}
-
-fn fail_with(code: int) {
-    throw "failed with ${code}";
-}
-
-/// Throws from a nested call, so that its error has two frames.
-@expose
-fn nested_boom() {
-    fail_with(42);
-}
-
-@expose
-fn no_result() {}
-
-/// Reports `steps` progress steps, sleeping `step_ms` before each one.
-@expose
-fn slow(steps: int, step_ms: int): int {
-    var pause = duration::new(step_ms, DurationUnit::milliseconds);
-    Task::expected_steps(steps);
-    for (var i = 0; i < steps; i++) {
-        Runtime::sleep(pause);
-        Task::add_steps(1);
-    }
-    return steps;
-}
-
-/// Pauses on a breakpoint until `runtime::Debug::resume`, then answers 42.
-@expose
-fn paused(): int {
-    breakpoint;
-    return 42;
-}
-
-/// The worker class the calling task runs in.
-@expose
-fn task_class(): TaskClass {
-    return Task::task_class();
-}
-
-/// The world the calling task runs in, `main` for main.
-@expose
-fn world(): String {
-    return World::current();
-}
-
-/// A counter, for the calls of an exposed method on an instance.
-type Counter {
-    n: int;
-
-    /// `n` plus `k`, called on the instance passed as `this`.
-    @expose
-    fn add(k: int): int {
-        return this.n + k;
-    }
-
-    /// A counter at `n`, called on the type, without a receiver.
-    @expose
-    static fn create(n: int): Counter {
-        return Counter { n: n };
-    }
-}
-
-/// A base type whose exposed method runs the override of the receiver's type.
-abstract type Shape {
-    @expose
-    abstract fn name(): String;
-}
-
-/// A square, which overrides `Shape::name`.
-type Square extends Shape {
-    side: float;
-
-    fn name(): String {
-        return "square";
-    }
 }
