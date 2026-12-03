@@ -123,7 +123,7 @@ export class GCObject {
             break;
           }
           case PrimitiveType.char: {
-            w.write_i8((value as string).charCodeAt(0));
+            w.raw_char(value as string);
             break;
           }
           case PrimitiveType.int: {
@@ -141,7 +141,8 @@ export class GCObject {
                 w.write_vu32(att.abi_type);
               }
               w.write_vu32(value.length);
-              w.write_array(value);
+              // an Array<char> writes its strings as chars
+              w.write_array(value, true, !att_ty.is_ambiguous && att_ty.g1() === w.abi.core.char ? att_ty : undefined);
             } else if (value instanceof Map) {
               if (att_ty.is_ambiguous) {
                 w.write_vu32(att.abi_type);

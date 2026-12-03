@@ -401,4 +401,54 @@ fn write_column_fixtures() {
         rows.add(row);
     }
     w(Array<any?> { table, rows });
+    write_char_number_fixtures();
+}
+
+/// The code points of `chars`, to check the chars a client sends.
+@expose
+fn char_codes(chars: Array<char>): Array<int> {
+    var codes = Array<int> {};
+    for (_, c in chars) {
+        codes.add(c as int);
+    }
+    return codes;
+}
+
+/// The code points of the chars of `glyphs` and of `word`, to check the char fields and Array<char> fields a
+/// client sends.
+@expose
+fn glyph_codes(glyphs: Array<Glyph>, word: Word): Array<int> {
+    var codes = Array<int> {};
+    for (_, g in glyphs) {
+        codes.add(g.c as int);
+    }
+    for (_, c in word.letters) {
+        codes.add(c as int);
+    }
+    return codes;
+}
+
+/// Chars in an Array field.
+type Word {
+    letters: Array<char>;
+}
+
+/// A char beside its code point, to check the char field of an object.
+type Glyph {
+    c: char;
+    code: int;
+}
+
+/// A char is a Unicode code point, written as a varint; a float keeps -0.0 and whole values past 2^53.
+fn write_char_number_fixtures() {
+    w('é');
+    w('😀');
+    var chars = Array<char> { 'a', 'é', '€', '😀' };
+    var glyphs = Array<Glyph> {};
+    for (_, c in chars) {
+        glyphs.add(Glyph { c: c, code: c as int });
+    }
+    w(chars);
+    w(glyphs);
+    w(Array<any?> { 1.0e300, -0.0, 1152921504606846976.0, -9223372036854775808.0, 18446744073709551616.0, 7 });
 }

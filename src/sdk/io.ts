@@ -582,8 +582,9 @@ export class AbiReader extends Reader implements Iterable<unknown> {
     return this.read_u8() != 0;
   }
 
+  /** A `char` is a Unicode code point, written as a varint. */
   read_char(): string {
-    return String.fromCharCode(this.read_u8());
+    return String.fromCodePoint(Number(this.read_vu64()));
   }
 
   read_object(): Value {
@@ -1187,10 +1188,10 @@ export class AbiWriter extends Writer {
   }
 
   /**
-   * Serializes a `number` as either an `int` or a `float` based on its value
+   * Serializes a `number` as an `int` when it is a safe integer (see {@link isIntNumber}), else as a `float`
    */
   number(value: number): void {
-    if (Number.isInteger(value)) {
+    if (isIntNumber(value)) {
       this.write_u8(PrimitiveType.int);
       this.write_vi64(BigInt(value));
     } else {
@@ -1201,10 +1202,13 @@ export class AbiWriter extends Writer {
 
   raw_number(value: number, target_type?: AbiType): void {
     if (target_type && target_type.offset == this.abi.core.int) {
+      if (!Number.isInteger(value) || value < -(2 ** 63) || value >= 2 ** 63) {
+        throw new Error(`an 'int' is a whole number within 64 bits, got '${value}'`);
+      }
       this.write_vi64(BigInt(value));
     } else if (target_type && target_type.offset === this.abi.core.float) {
       this.write_f64(value);
-    } else if (Number.isInteger(value)) {
+    } else if (isIntNumber(value)) {
       this.write_vi64(BigInt(value));
     } else {
       this.write_f64(value);
@@ -1248,15 +1252,13 @@ export class AbiWriter extends Writer {
     this.raw_char(c);
   }
 
+  /** A `char` is one Unicode code point, written as a varint. */
   raw_char(c: string): void {
-    if (c.length > 1) {
-      throw new Error(`a 'char' is one ASCII character, got '${c}'`);
+    const code = c.codePointAt(0);
+    if (code === undefined || c.length !== (code > 0xffff ? 2 : 1)) {
+      throw new Error(`a 'char' is one character, got '${c}'`);
     }
-    const code = c.charCodeAt(0);
-    if (!isASCIICharCode(code)) {
-      throw new Error(`invalid char code '${code}'`);
-    }
-    this.write_i8(code);
+    this.write_vu32(code);
   }
 
   /**
@@ -1276,7 +1278,12 @@ export class AbiWriter extends Writer {
     this.write_vu32((off << 1) | 1);
   }
 
-  raw_string(value: string): void {
+  /** A `string` is written as a `char` when `target_type` is one, else as a `String`. */
+  raw_string(value: string, target_type?: AbiType): void {
+    if (target_type && target_type.offset === this.abi.core.char) {
+      this.raw_char(value);
+      return;
+    }
     const off = this.abi.symbol_ids.get(value);
     if (off === undefined) {
       this.write_string(value);
@@ -1461,6 +1468,11 @@ export class AbiWriter extends Writer {
       switch (typeof value) {
         case 'symbol':
         case 'string': {
+          if (typeof value === 'string' && elem_type && elem_type.offset === this.abi.core.char) {
+            slot_type_and &= PrimitiveType.char;
+            slot_type_or |= PrimitiveType.char;
+            break;
+          }
           slot_type_and &= PrimitiveType.object;
           slot_type_or |= PrimitiveType.object;
           object_type = this.abi.types[this.abi.core.string];
@@ -1475,7 +1487,7 @@ export class AbiWriter extends Writer {
           } else if (elem_type && elem_type.offset === this.abi.core.int) {
             slot_type_and &= PrimitiveType.int;
             slot_type_or |= PrimitiveType.int;
-          } else if (Number.isInteger(value)) {
+          } else if (isIntNumber(value)) {
             slot_type_and &= PrimitiveType.int;
             slot_type_or |= PrimitiveType.int;
           } else {
@@ -1637,8 +1649,12 @@ function closest_upper_power_of_2(value: number) {
   return closestPower;
 }
 
-function isASCIICharCode(code: number): boolean {
-  return code >= 0 && code <= 127;
+/**
+ * Whether a `number` with no target type is written as an `int`: a whole number that a `float` would not keep better.
+ * `-0`, and whole numbers past 2^53, which a `number` holds only rounded, are written as a `float`, as they are.
+ */
+function isIntNumber(value: number): boolean {
+  return Number.isSafeInteger(value) && !Object.is(value, -0);
 }
 
 // /**

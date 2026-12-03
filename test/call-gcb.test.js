@@ -54,6 +54,18 @@ describe('call (GCB)', () => {
     assert.strictEqual(result, 60);
   });
 
+  it('char_codes(["a","é","€","😀"]) -> their code points', async () => {
+    const result = await g.call('tests::char_codes', [['a', 'é', '€', '😀']]);
+    assert.deepStrictEqual(result, [97, 233, 8364, 128512]);
+  });
+
+  it('glyph_codes: char fields and Array<char> fields', async () => {
+    const glyphs = ['é', '😀'].map((c) => gc.tests.Glyph.createFrom({ c, code: c.codePointAt(0) }));
+    const word = gc.tests.Word.createFrom({ letters: ['€', 'z'] });
+    const result = await g.call('tests::glyph_codes', [glyphs, word]);
+    assert.deepStrictEqual(result, [233, 128512, 8364, 122]);
+  });
+
   it('make_person("X", 5, null) -> Person', async () => {
     const result = /** @type {any} */ (await g.call('tests::make_person', ['X', 5, null]));
     assert.strictEqual(result.name, 'X');

@@ -141,6 +141,20 @@ export const fixtures = [
         sameValues(col, v[1].map((/** @type {unknown[]} */ row) => row[c])),
       ),
   },
+  // chars are code points, written as varints
+  { name: "char 'é'", expected: 'é' },
+  { name: "char '😀'", expected: '😀' },
+  { name: 'chars beyond ASCII', expected: ['a', 'é', '€', '😀'] },
+  {
+    name: 'char fields',
+    check: (/** @type {any} */ v) =>
+      v.length === 4 && v.every((/** @type {any} */ g) => g.c.codePointAt(0) === g.code && [...g.c].length === 1),
+  },
+  // whole floats a JS number cannot tell from an int keep their value: -0, past 2^53, past 2^63
+  {
+    name: 'whole floats',
+    check: (/** @type {any} */ v) => sameValues(v, [1e300, -0, 2 ** 60, -(2 ** 63), 2 ** 64, 7]),
+  },
 ];
 
 /**
