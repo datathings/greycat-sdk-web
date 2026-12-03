@@ -99,6 +99,7 @@ fn write_fixtures() {
 
     // null
     w(null);
+    write_column_fixtures();
 }
 
 // === Functions exercised by call tests ===
@@ -216,4 +217,188 @@ type Square extends Shape {
     fn name(): String {
         return "square";
     }
+}
+
+/// The next of the pseudo-random sequence 0..65536 the column fixtures draw from.
+fn lcg(x: int): int {
+    return (x * 75 + 74) % 65537;
+}
+
+/// Writes `values`, 16 or more set of one scalar type, which GreyCat writes as columns, next to the same values
+/// followed by a String, which writes each value on its own: the two must read the same.
+fn wcols<T>(values: Array<T>) {
+    var reference = Array<any?> {};
+    for (_, v in values) {
+        reference.add(v);
+    }
+    reference.add("end");
+    w(Array<any?> { values, reference });
+}
+
+/// Integers whose column is coded by frame of reference (`divisor` > 1: offsets sharing a divisor), `n` of them.
+fn ints_for(n: int, divisor: int, shift: int): Array<int> {
+    var values = Array<int> {};
+    var x = 1;
+    for (var i = 0; i < n; i++) {
+        x = lcg(x);
+        values.add(shift + (x % 1000) * divisor);
+    }
+    return values;
+}
+
+/// Floats with two decimals, `n` of them, coded by ALP; every `every` (0: none) is unrounded, an exception.
+fn floats_alp(n: int, every: int): Array<float> {
+    var values = Array<float> {};
+    var x = 3;
+    for (var i = 0; i < n; i++) {
+        x = lcg(x);
+        if (every > 0 && i % every == 7) {
+            values.add((x as float) / 3.0);
+        } else {
+            values.add((x % 10000 - 2000) as float / 100.0);
+        }
+    }
+    return values;
+}
+
+fn write_column_fixtures() {
+    // integers: frame of reference, tight below 64 values and in lanes from 64, with a common divisor, negative
+    wcols(ints_for(20, 1, 0));
+    wcols(ints_for(100, 1, 0));
+    wcols(ints_for(100, 1000, 0));
+    wcols(ints_for(40, 1, -500));
+
+    // integers: deltas, runs of deltas, runs
+    var deltas = Array<int> {};
+    var runs_of_deltas = Array<int> {};
+    var runs = Array<int> {};
+    var x = 5;
+    for (var i = 0; i < 100; i++) {
+        x = lcg(x);
+        deltas.add(1000000 + i * 100 + x % 50);
+        var gaps = 0;
+        if (i >= 30) {
+            gaps = gaps + 5;
+        }
+        if (i >= 60) {
+            gaps = gaps + 7;
+        }
+        runs_of_deltas.add(i * 10 + gaps);
+        runs.add((i / 25) * 3);
+    }
+    wcols(deltas);
+    wcols(runs_of_deltas);
+    wcols(runs);
+
+    // integers on 64 bits, beyond the safe integers of JavaScript
+    var wide = Array<int> { int::min, int::max, -1, 0, 1, 9007199254740993, -9007199254740993, 9007199254740991 };
+    for (var i = 0; i < 12; i++) {
+        wide.add(int::max - i * 1000000007);
+    }
+    wcols(wide);
+
+    // integers over three pages
+    var pages = Array<int> {};
+    for (var i = 0; i < 2500; i++) {
+        pages.add((i * i) % 9973);
+    }
+    wcols(pages);
+
+    // floats: ALP tight and in lanes, ALP with exceptions, XOR, runs of ALP and of XOR values, over three pages
+    wcols(floats_alp(20, 0));
+    wcols(floats_alp(100, 0));
+    wcols(floats_alp(100, 20));
+    var unrounded = Array<float> {};
+    var float_runs = Array<float> {};
+    var unrounded_runs = Array<float> {};
+    x = 7;
+    for (var i = 0; i < 100; i++) {
+        x = lcg(x);
+        unrounded.add((x as float) / 7.0);
+        float_runs.add((i / 20) as float * 1.5);
+        unrounded_runs.add((i / 20 + 1) as float / 3.0);
+    }
+    wcols(unrounded);
+    wcols(float_runs);
+    wcols(unrounded_runs);
+    wcols(floats_alp(3000, 0));
+    var extremes = Array<float> {
+        1.0e-300 / 1.0e23,
+        -1.0e-300,
+        2.2250738585072014e-308,
+        0.1 + 0.2,
+        1.0 / 3.0,
+        -2.5e-7
+    };
+    for (var i = 0; i < 14; i++) {
+        extremes.add(i as float * 0.25);
+    }
+    wcols(extremes);
+
+    // every other scalar type
+    var bools = Array<bool> {};
+    var chars = Array<char> {};
+    var times = Array<time> {};
+    var durations = Array<duration> {};
+    var geos = Array<geo> {};
+    var colors = Array<Color> {};
+    var nodes = Array<node<int>> {};
+    var nullable = Array<int?> {};
+    x = 11;
+    for (var i = 0; i < 60; i++) {
+        x = lcg(x);
+        bools.add(x % 3 == 0);
+        chars.add("abcdefghijklmnopqrstuvwxyz".get(x % 26));
+        times.add(time::new(1700000000 + i * 60 + x % 10, DurationUnit::seconds));
+        durations.add(duration::new(x % 5000, DurationUnit::milliseconds));
+        geos.add(geo { 49.0 + (x % 1000) as float * 0.001, 6.0 + i as float * 0.01 });
+        if (x % 3 == 0) {
+            colors.add(Color::red);
+        } else if (x % 3 == 1) {
+            colors.add(Color::green);
+        } else {
+            colors.add(Color::blue);
+        }
+        if (i < 20) {
+            nodes.add(node<int> { i });
+        }
+        if (i % 4 == 0) {
+            nullable.add(null);
+        } else {
+            nullable.add(x % 1000);
+        }
+    }
+    wcols(bools);
+    wcols(chars);
+    wcols(times);
+    wcols(durations);
+    wcols(geos);
+    wcols(colors);
+    wcols(nodes);
+    wcols(nullable);
+
+    // a Table: its columns of 16 or more values set are written as columns, the others value by value
+    var table = Table {};
+    var rows = Array<any?> {};
+    x = 13;
+    for (var i = 0; i < 100; i++) {
+        x = lcg(x);
+        var row = Array<any?> {
+            i * 7,
+            (x % 10000) as float / 100.0,
+            time::new(1700000000 + i, DurationUnit::seconds),
+            null,
+            "end"
+        };
+        if (i % 3 != 0) {
+            row.set(3, (x as float) / 7.0);
+        }
+        for (col, v in row) {
+            if (col < 4) {
+                table.set_cell(i, col, v);
+            }
+        }
+        rows.add(row);
+    }
+    w(Array<any?> { table, rows });
 }

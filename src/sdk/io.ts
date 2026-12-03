@@ -2,6 +2,7 @@ import { PrimitiveType, primitiveType, type IPrimitiveLoader, type Value } from 
 import { GCObject, GCEnum } from './GCObject.js';
 import { AbiPrecision, F64_DIVIDERS, Abi, type AbiType, type AbiFunction } from './abi.js';
 import { gcreg } from './registry.js';
+import { columnInt, readColumnPages } from './column.js';
 const deserialize_error: IPrimitiveLoader = () => {
   throw new Error(`invalid primitive type`);
 };
@@ -316,6 +317,15 @@ export class Reader {
     const v = this._buf.subarray(this._curr, this._curr + n);
     this._curr += n;
     return v;
+  }
+
+  /**
+   * Returns the bytes left to read as a view **aliasing** the reader's buffer,
+   * without consuming them. The caller must not retain the result, nor write
+   * through it.
+   */
+  peekView(): Uint8Array {
+    return this._buf.subarray(this._curr);
   }
 
   private _read_varint_u64(): bigint {
@@ -638,7 +648,15 @@ export class AbiReader extends Reader implements Iterable<unknown> {
     let is_monotonic = false;
     let monotonic_value: Value | undefined;
     if (all_slot_type != PrimitiveType.object && all_slot_type != PrimitiveType.undefined) {
-      is_monotonic = this.read_bool();
+      // 0: a value each, 1: one value for all, 2: the values written as columns
+      const layout = this.read_u8();
+      if (layout === 2) {
+        return this.read_array_columns(len, nullable_mask, all_slot_type, all_abi_type);
+      }
+      if (layout > 2) {
+        throw new Error(`unknown array layout '${layout}'`);
+      }
+      is_monotonic = layout === 1;
       if (is_monotonic) {
         monotonic_value = this.deserializers[all_slot_type as PrimitiveType](this);
       }
@@ -676,7 +694,121 @@ export class AbiReader extends Reader implements Iterable<unknown> {
     }
     return arr;
   }
+
+  /**
+   * Reads the `len` values of an array written as columns: the values set, in pages, each a column of 64-bit values
+   * of `slot_type`, a scalar type. An enum column holds the entries of type `abi_type`.
+   */
+  private read_array_columns(
+    len: number,
+    nullable_mask: Uint8Array | undefined,
+    slot_type: number,
+    abi_type: number,
+  ): globalThis.Array<Value> {
+    let nb_set = len;
+    if (nullable_mask) {
+      for (let i = 0; i < len; i++) {
+        if (is_elem_nullable(nullable_mask, i)) {
+          nb_set--;
+        }
+      }
+    }
+    const make = this.column_value(slot_type, abi_type);
+    const words = readColumnPages(this, nb_set, slot_type === PrimitiveType.float);
+    const floats = new Float64Array(words.buffer);
+    const arr = new Array(len);
+    let k = 0;
+    for (let i = 0; i < len; i++) {
+      if (nullable_mask && is_elem_nullable(nullable_mask, i)) {
+        arr[i] = null;
+        continue;
+      }
+      arr[i] = make === null ? floats[k] : make(words[2 * k], words[2 * k + 1]);
+      k++;
+    }
+    return arr;
+  }
+
+  /**
+   * The value of `slot_type` (of type `abi_type` for an enum) a column holds as the 64 bits `lo`, `hi`; null for a
+   * float, which reads its bits as they are.
+   */
+  private column_value(slot_type: number, abi_type: number): ((lo: number, hi: number) => Value) | null {
+    const core = this.abi.core;
+    const ctor = (offset: number) => this.abi.types[offset].ctor as unknown as new (value: number | bigint) => Value;
+    const bits = (lo: number, hi: number) => (BigInt(hi) << 32n) | BigInt(lo);
+    switch (slot_type) {
+      case PrimitiveType.float:
+        return null;
+      case PrimitiveType.bool:
+        return (lo) => lo !== 0;
+      case PrimitiveType.char:
+        return (lo) => String.fromCodePoint(lo);
+      case PrimitiveType.int:
+        return columnInt;
+      case PrimitiveType.time: {
+        const Time = ctor(core.time);
+        return (lo, hi) => new Time(columnInt(lo, hi));
+      }
+      case PrimitiveType.duration: {
+        const Duration = ctor(core.duration);
+        return (lo, hi) => new Duration(columnInt(lo, hi));
+      }
+      case PrimitiveType.geo: {
+        const Geo = ctor(core.geo);
+        return (lo, hi) => new Geo(bits(lo, hi));
+      }
+      case PrimitiveType.cubic: {
+        // written as its 8 bytes elsewhere: read through the loader of its type
+        const ty = this.abi.types[core.cubic];
+        return (lo, hi) => {
+          const r = new AbiReader(this.abi, new Uint32Array([lo, hi]).buffer);
+          return ty.ctor.load(r, ty);
+        };
+      }
+      case PrimitiveType.enum: {
+        const type = this.abi.types[abi_type];
+        if (type === undefined || type.enum_values === undefined) {
+          throw new Error(`unknown enum id '${abi_type}'`);
+        }
+        const entries = type.enum_values;
+        return (lo, hi) => {
+          if (hi !== 0 || lo >= entries.length) {
+            throw new Error(`no value registered for enum '${abi_type}' at field offset '${lo}'`);
+          }
+          return entries[lo];
+        };
+      }
+      case PrimitiveType.node:
+      case PrimitiveType.node_time:
+      case PrimitiveType.node_time_set:
+      case PrimitiveType.node_set:
+      case PrimitiveType.node_index:
+      case PrimitiveType.node_index_set:
+      case PrimitiveType.node_list:
+      case PrimitiveType.node_geo:
+      case PrimitiveType.node_geo_set: {
+        const Node = ctor(NODE_TYPES[slot_type](core));
+        return (lo, hi) => new Node(bits(lo, hi));
+      }
+      default:
+        throw new Error(`array of type '${slot_type}' cannot be written as columns`);
+    }
+  }
 }
+
+/** The ABI type of each node tag. */
+const NODE_TYPES: Record<number, (core: Abi['core']) => number> = {
+  [PrimitiveType.node]: (core) => core.node,
+  [PrimitiveType.node_time]: (core) => core.node_time,
+  [PrimitiveType.node_time_set]: (core) => core.node_time_set,
+  [PrimitiveType.node_set]: (core) => core.node_set,
+  [PrimitiveType.node_index]: (core) => core.node_index,
+  [PrimitiveType.node_index_set]: (core) => core.node_index_set,
+  [PrimitiveType.node_list]: (core) => core.node_list,
+  [PrimitiveType.node_geo]: (core) => core.node_geo,
+  [PrimitiveType.node_geo_set]: (core) => core.node_geo_set,
+};
 
 /**
  * A growable Uint8Array to write little-endian values

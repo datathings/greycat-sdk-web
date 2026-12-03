@@ -101,4 +101,68 @@ export const fixtures = [
     expected: { _type: 'core::Error', message: 'oops', stack: [] },
   },
   { name: 'null',               expected: null },
+  // [values, reference]: the values written as columns, then the same values followed by 'end', written one by one
+  ...[
+    'columns: ints by frame of reference, tight',
+    'columns: ints by frame of reference, in lanes',
+    'columns: ints by frame of reference with a divisor',
+    'columns: negative ints',
+    'columns: ints by deltas',
+    'columns: ints by runs of deltas',
+    'columns: ints by runs',
+    'columns: ints on 64 bits',
+    'columns: ints over three pages',
+    'columns: floats by ALP, tight',
+    'columns: floats by ALP, in lanes',
+    'columns: floats by ALP with exceptions',
+    'columns: floats by XOR',
+    'columns: floats by runs of ALP values',
+    'columns: floats by runs of XOR values',
+    'columns: floats over three pages',
+    'columns: subnormal and unrounded floats',
+    'columns: bools',
+    'columns: chars',
+    'columns: times',
+    'columns: durations',
+    'columns: geos',
+    'columns: enums',
+    'columns: nodes',
+    'columns: nullable ints',
+  ].map((name) => ({
+    name,
+    check: (/** @type {any} */ v) => sameValues(v[0], v[1].slice(0, -1)) && v[1].at(-1) === 'end',
+  })),
+  {
+    name: 'columns: Table',
+    check: (/** @type {any} */ v) =>
+      v[0] instanceof gc.core.Table &&
+      v[0].cols.length === 4 &&
+      v[0].cols.every((/** @type {unknown[]} */ col, /** @type {number} */ c) =>
+        sameValues(col, v[1].map((/** @type {unknown[]} */ row) => row[c])),
+      ),
+  },
 ];
+
+/**
+ * Whether `a` and `b` hold the same values: the same bits for floats, the same `value` for times, durations, geos and
+ * nodes, the same entry for enums.
+ * @param {unknown[]} a
+ * @param {unknown[]} b
+ */
+function sameValues(a, b) {
+  return Array.isArray(a) && a.length === b.length && a.every((x, i) => sameValue(x, b[i]));
+}
+
+/**
+ * @param {any} a
+ * @param {any} b
+ */
+function sameValue(a, b) {
+  if (typeof a === 'number' || typeof b === 'number') {
+    return Object.is(a, b);
+  }
+  if (a !== null && typeof a === 'object' && 'value' in a) {
+    return b !== null && a.constructor === b.constructor && a.value === b.value;
+  }
+  return a === b;
+}
