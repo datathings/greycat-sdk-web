@@ -115,9 +115,9 @@ export const fixtures = [
     'columns: floats by ALP, tight',
     'columns: floats by ALP, in lanes',
     'columns: floats by ALP with exceptions',
-    'columns: floats by XOR',
-    'columns: floats by runs of ALP values',
+    'columns: floats by ALP-RD',
     'columns: floats by runs of XOR values',
+    'columns: floats by runs of ALP-RD values',
     'columns: floats over three pages',
     'columns: subnormal and unrounded floats',
     'columns: bools',
@@ -155,6 +155,16 @@ export const fixtures = [
     name: 'whole floats',
     check: (/** @type {any} */ v) => sameValues(v, [1e300, -0, 2 ** 60, -(2 ** 63), 2 ** 64, 7]),
   },
+  ...[
+    'columns: floats by ALP-RD, tight',
+    'columns: floats by ALP-RD without codes',
+    'columns: floats by ALP-RD with exceptions',
+    'columns: floats by XOR',
+    'columns: floats by runs of ALP values',
+  ].map((name) => ({
+    name,
+    check: (/** @type {any} */ v) => sameValues(v[0], v[1].slice(0, -1)) && v[1].at(-1) === 'end',
+  })),
 ];
 
 /**

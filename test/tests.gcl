@@ -451,4 +451,43 @@ fn write_char_number_fixtures() {
     w(chars);
     w(glyphs);
     w(Array<any?> { 1.0e300, -0.0, 1152921504606846976.0, -9223372036854775808.0, 18446744073709551616.0, 7 });
+    write_real_double_fixtures();
+}
+
+/// Floats ALP cannot write: by ALP-RD tight, with no code bit (one exponent, 48 bits of fraction), with exceptions; by
+/// XOR, each value held 4 times. Then runs of 30 two-decimal values, by ALP.
+fn write_real_double_fixtures() {
+    var tight = Array<float> {};
+    var unit = Array<float> {};
+    var spread = Array<float> {};
+    var held = Array<float> {};
+    var x = 11;
+    var scale = 1.0;
+    for (var i = 0; i < 100; i++) {
+        x = lcg(x);
+        var y = lcg(x + 1);
+        var z = lcg(y + 1);
+        if (i < 20) {
+            tight.add((x as float) / 7.0);
+        }
+        unit.add(1.0 + ((x * 4294967296 + y * 65536 + z) as float) / 281474976710656.0);
+        if (i % 7 == 0) {
+            scale = scale * 16.0;
+        }
+        spread.add(scale * (x as float) / 7.0);
+        if (i % 4 == 0) {
+            held.add((x as float) / 3.0);
+        } else {
+            held.add(held[i - 1]);
+        }
+    }
+    wcols(tight);
+    wcols(unit);
+    wcols(spread);
+    wcols(held);
+    var decimal_runs = Array<float> {};
+    for (var i = 0; i < 300; i++) {
+        decimal_runs.add(((i / 10) * 37 % 1000 + 1) as float / 100.0);
+    }
+    wcols(decimal_runs);
 }

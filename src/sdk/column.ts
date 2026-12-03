@@ -11,8 +11,10 @@ import type { Reader } from './io.js';
 // deltas by frame of reference), runs (vu32 runs, their lengths - 1 then their values by frame of reference) or runs
 // of deltas (vi64 first value, then the deltas by runs).
 // Floats: ALP (u8 exponent e, vu32 exceptions, vi64 min, u8 width, the packed `round(x * 10^e) - min`, then the u16
-// position of each exception and its 64 bits), XOR coding (Gorilla) or runs (vu32 runs, their lengths - 1 by frame of
-// reference, then their values as a float column without runs).
+// position of each exception and its 64 bits), ALP-RD (u8 right bits, u8 code bits, u8 dictionary length, the u16
+// left parts of the dictionary, vu32 exceptions, the packed right parts, the packed codes, then the u16 position of each
+// exception and its u16 left part), XOR coding (Gorilla) or runs (vu32 runs, their lengths - 1 by frame of reference,
+// then their values as a float column without runs).
 //
 // Below 64 values, values are packed one after the other from the lowest bit. From 64 values they are packed in 8
 // lanes: value `i` is row `i / 8` of lane `i % 8`, each lane is a stream of 64-bit words, and word `j` of the 8 lanes
@@ -29,6 +31,8 @@ const LANES = 8;
 const FOR_GCD = 0x80;
 const ALP_MAX_E = 16;
 const ALP_MAX_WIDTH = 52;
+/** The most bits of the left part of an ALP-RD value. */
+const RD_MAX_LEFT = 16;
 const P10 = [1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16];
 
 const INT_FOR = 0;
@@ -39,6 +43,7 @@ const INT_DELTA_RUNS = 3;
 const FLOAT_XOR = 0;
 const FLOAT_ALP = 1;
 const FLOAT_RUNS = 2;
+const FLOAT_RD = 3;
 
 const TWO_32 = 4294967296;
 
@@ -318,6 +323,47 @@ function readAlp(r: Reader, n: number, out: Uint32Array, o: number): void {
 }
 
 /**
+ * Reads `n` floats by ALP-RD into values `o`.. of `out`: each value is its right part, of `right` bits, below its left
+ * part, the entry of the dictionary its code names, or for an exception a left part of its own.
+ */
+function readRd(r: Reader, n: number, out: Uint32Array, o: number): void {
+  const right = r.read_u8();
+  const codeBits = r.read_u8();
+  const dictLen = r.read_u8();
+  if (right < 64 - RD_MAX_LEFT || right > 63 || codeBits > 3 || dictLen === 0 || dictLen > 1 << codeBits) {
+    malformed();
+  }
+  // right is 48 or more: a left part lies in the high half, shifted by right - 32; a code past the dictionary reads 0
+  const sh = right - 32;
+  const dict = r.takeView(dictLen * 2);
+  const table = new Uint32Array(1 << codeBits);
+  for (let t = 0; t < dictLen; t++) {
+    table[t] = (dict[2 * t] | (dict[2 * t + 1] << 8)) << sh;
+  }
+  const nbExc = r.read_vu32();
+  if (nbExc > n) {
+    malformed();
+  }
+  unpack(r.takeView(packedLen(n, right)), n, right, out, o);
+  const codes = values(n);
+  unpack(r.takeView(packedLen(n, codeBits)), n, codeBits, codes, 0);
+  for (let i = 0; i < n; i++) {
+    out[2 * (o + i) + 1] |= table[codes[2 * i]];
+  }
+  const exc = r.takeView(nbExc * 4);
+  const v = new DataView(exc.buffer, exc.byteOffset, exc.byteLength);
+  const rightMask = 2 ** sh - 1;
+  for (let k = 0; k < nbExc; k++) {
+    const pos = v.getUint16(k * 2, true);
+    if (pos >= n) {
+      malformed();
+    }
+    const j = 2 * (o + pos) + 1;
+    out[j] = (out[j] & rightMask) | (v.getUint16(nbExc * 2 + k * 2, true) << sh);
+  }
+}
+
+/**
  * Reads `n` floats coded by XOR (Gorilla) into values `o`.. of `out`: per value one bit 0 (the previous value again),
  * or the bits 1, 0 then the significant bits of its xor with the previous value within the previous window, or the
  * bits 1, 1, 6 bits of length - 1, 6 bits of leading zeros, then the significant bits. Every field fills the stream
@@ -404,6 +450,8 @@ function readFloatsFlat(r: Reader, n: number, out: Uint32Array, o: number): void
   const codec = r.read_u8();
   if (codec === FLOAT_ALP) {
     readAlp(r, n, out, o);
+  } else if (codec === FLOAT_RD) {
+    readRd(r, n, out, o);
   } else if (codec === FLOAT_XOR) {
     readXor(r, n, out, o);
   } else {
