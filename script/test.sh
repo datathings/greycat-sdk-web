@@ -12,6 +12,11 @@ cd ${DIR}/..
 
 rm -rf gcdata
 
+# Lints every module project.gcl reaches through @library and @include, tests
+# included, except the versioned dependencies `greycat install` put in lib/.
+# A lint error fails the job before any test runs.
+./bin/greycat lint --format compact --color never
+
 ./bin/greycat test --log=trace
 
 # A library may also ship integration checks that `greycat test` cannot run.

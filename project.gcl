@@ -1,4 +1,4 @@
-@library("std", "9.0.791-dev");
+@library("std", "9.0.793-dev");
 @library("lang", "9.0.323-dev");
 
 @include("test");
