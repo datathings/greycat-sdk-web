@@ -1854,20 +1854,20 @@ declare namespace gc {
       static readonly $fields: Email.$Fields;
       from: string;
       subject: string;
-      body: string;
-      body_is_html: boolean;
+      text: string | null;
+      html: string | null;
       to: globalThis.Array<string>;
       cc: globalThis.Array<string> | null;
       bcc: globalThis.Array<string> | null;
-      constructor(from: string, subject: string, body: string, body_is_html: boolean, to: globalThis.Array<string>, cc?: globalThis.Array<string> | null, bcc?: globalThis.Array<string> | null);
-      static createFrom(fields: {from: string, subject: string, body: string, body_is_html: boolean, to: globalThis.Array<string>, cc?: globalThis.Array<string> | null, bcc?: globalThis.Array<string> | null}): Email;
+      constructor(from: string, subject: string, text: string | null, html: string | null, to: globalThis.Array<string>, cc?: globalThis.Array<string> | null, bcc?: globalThis.Array<string> | null);
+      static createFrom(fields: {from: string, subject: string, text?: string | null, html?: string | null, to: globalThis.Array<string>, cc?: globalThis.Array<string> | null, bcc?: globalThis.Array<string> | null}): Email;
     }
     namespace Email {
       interface $Fields {
         from: 0;
         subject: 1;
-        body: 2;
-        body_is_html: 3;
+        text: 2;
+        html: 3;
         to: 4;
         cc: 5;
         bcc: 6;
