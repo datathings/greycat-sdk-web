@@ -15,24 +15,25 @@ PROJECT_VERSION_MAJOR_MINOR=${PROJECT_VERSION_MAJOR_MINOR:-$(cat "$DIR/../VERSIO
 PROJECT_VERSION=${PROJECT_VERSION:-"${PROJECT_VERSION_MAJOR_MINOR}.0"}
 
 lib="sdk_web"
-# A library with no .gclib carries no compiled code -- GCL modules, a bundled
-# webapp under webroot/, an npm package under package.json, or a mix -- so its
-# artifact is architecture independent: publish it once under `noarch` instead
-# of once per target. `greycat install` asks for <target>/<version>.zip and
-# retries the same path under noarch when that 404s, so one noarch zip serves
-# every target.
-if [ -f "lib/$lib/$lib.gclib" ]; then
+# A library with no file of C natives (lib/<name>/<name>.so, .dylib or .dll)
+# and no compiled functions (lib/<name>/native/) carries no compiled code --
+# GCL modules, a bundled webapp under webroot/, an npm package under
+# package.json, or a mix -- so its artifact is architecture independent:
+# publish it once under `noarch` instead of once per target. `greycat install`
+# asks for <target>/<version>.zip and retries the same path under noarch when
+# that 404s, so one noarch zip serves every target.
+if [ -f "lib/$lib/$lib.so" ] || [ -f "lib/$lib/$lib.dylib" ] || [ -f "lib/$lib/$lib.dll" ] || [ -d "lib/$lib/native" ]; then
   target="${GREYCAT_TARGET}"
 else
   if ! compgen -G "lib/$lib/*.gcl" > /dev/null \
     && [ ! -d "lib/$lib/webroot" ] \
     && [ ! -f "lib/$lib/package.json" ]; then
-    echo "pack: lib/$lib holds no $lib.gclib, no .gcl module, no webroot and no package.json -- did the build succeed?" >&2
+    echo "pack: lib/$lib holds no $lib.so, $lib.dylib or $lib.dll, no .gcl module, no webroot and no package.json -- did the build succeed?" >&2
     exit 1
   fi
   target="noarch"
-  # A native build gets these copied next to the .gclib by CMake's install()
-  # rules. There is no CMake here, so pack them in directly.
+  # A native build gets these copied next to the file of C natives by CMake's
+  # install() rules. There is no CMake here, so pack them in directly.
   if [ -f README.md ]; then
     cp README.md "lib/$lib/"
   fi

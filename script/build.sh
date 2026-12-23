@@ -51,6 +51,17 @@ cmake -S . -B build \
 cmake --build build -j$(nproc 2>/dev/null || sysctl -n hw.ncpu)
 cmake --install build
 
+# the compiled functions of the library and its headers, lib/sdk_web/native/: greycat compiles them for the machine it runs
+# on, so a cross build leaves them out and the library runs interpreted there
+case "$(uname)-$(uname -m)" in
+  Darwin-*) HOST_TARGET=arm64-apple ;;
+  Linux-aarch64 | Linux-arm64) HOST_TARGET=arm64-linux ;;
+  *) HOST_TARGET=x64-linux ;;
+esac
+if [[ "$CROSS" != true && ( -z "$GREYCAT_TARGET" || "$GREYCAT_TARGET" == "$HOST_TARGET" ) ]]; then
+  ./bin/greycat build --native --lib=sdk_web
+fi
+
 # post-build: a standalone repo's own lib may ship a post-install step at its
 # root (e.g. python's pip install of its bundled interpreter's requirements.txt)
 if [ -f post-build.sh ]; then

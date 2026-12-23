@@ -1,6 +1,7 @@
 /lib/*
 !/lib/sdk_web/
 /lib/sdk_web/*.gclib
+/lib/sdk_web/native/
 /lib/sdk_web/*.so
 /lib/sdk_web/*.so.*
 /lib/sdk_web/*.dll
